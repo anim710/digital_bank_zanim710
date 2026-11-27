@@ -1,26 +1,120 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Components only use these semantic names, so light/dark is one switch. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #eef1f4;
+  --line: #e1e5eb;
+  --fg: #0f1729;
+  --muted: #5c6778;
+  --brand: #0b6b53;
+  --brand-hover: #08583f;
+  --brand-soft: #e2f1ec;
+  --brand-fg: #ffffff;
+  --accent: #b5862a;
+  --success: #12754a;
+  --success-soft: #e1f3e9;
+  --warning: #9a6207;
+  --warning-soft: #fcefd6;
+  --danger: #bb3326;
+  --danger-soft: #fbe5e2;
+  --info: #2353bd;
+  --info-soft: #e4ebfb;
+  --sidebar: #0b1422;
+  --sidebar-fg: #aeb9ca;
+  --sidebar-active: #15233a;
+  --chart-1: #0b6b53;
+  --chart-2: #b5862a;
+  --chart-3: #2353bd;
+  --chart-4: #bb3326;
+  --chart-5: #6b4fbb;
+  --chart-6: #5c6778;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #090e17;
+  --surface: #0f1724;
+  --surface-2: #162032;
+  --line: #213047;
+  --fg: #e5eaf2;
+  --muted: #8794a8;
+  --brand: #2db086;
+  --brand-hover: #43c79b;
+  --brand-soft: #0e2c25;
+  --brand-fg: #03140e;
+  --accent: #d6aa4b;
+  --success: #3fcf8f;
+  --success-soft: #0e2a1e;
+  --warning: #efb44d;
+  --warning-soft: #2c2210;
+  --danger: #f2756b;
+  --danger-soft: #321715;
+  --info: #739fff;
+  --info-soft: #132242;
+  --sidebar: #060a11;
+  --sidebar-fg: #93a0b4;
+  --sidebar-active: #111b2c;
+  --chart-1: #2db086;
+  --chart-2: #d6aa4b;
+  --chart-3: #739fff;
+  --chart-4: #f2756b;
+  --chart-5: #a68cf5;
+  --chart-6: #8794a8;
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-fg: var(--brand-fg);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-active: var(--sidebar-active);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+dialog::backdrop {
+  background: rgb(5 10 20 / 0.55);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

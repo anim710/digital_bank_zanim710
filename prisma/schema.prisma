@@ -1,0 +1,354 @@
+// Money is stored as BigInt minor units (cents). Never floats.
+// Timestamps are stored in UTC (timestamptz).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AccountType {
+  SAVINGS
+  CURRENT
+  BUSINESS
+}
+
+enum AccountStatus {
+  ACTIVE
+  FROZEN
+  CLOSED
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER
+  LOAN_DISBURSEMENT
+  LOAN_REPAYMENT
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum EntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum RequestType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LoanType {
+  PERSONAL
+  HOME
+  AUTO
+  EDUCATION
+  BUSINESS
+}
+
+enum LoanStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  ACTIVE
+  COMPLETED
+}
+
+enum EmploymentStatus {
+  EMPLOYED
+  SELF_EMPLOYED
+  UNEMPLOYED
+  RETIRED
+  STUDENT
+}
+
+enum InstallmentStatus {
+  DUE
+  PAID
+}
+
+model User {
+  id                  String     @id @default(cuid())
+  name                String
+  email               String     @unique
+  phone               String?
+  address             String?
+  nationalId          String?    @unique
+  dateOfBirth         DateTime?  @db.Date
+  passwordHash        String
+  pinHash             String?
+  /// Brute-force protection for password login and transaction PIN (stored in DB so it works across serverless instances).
+  failedLoginAttempts Int        @default(0)
+  loginLockedUntil    DateTime?  @db.Timestamptz(3)
+  failedPinAttempts   Int        @default(0)
+  pinLockedUntil      DateTime?  @db.Timestamptz(3)
+  role                Role       @default(CUSTOMER)
+  status              UserStatus @default(ACTIVE)
+  kycStatus           KycStatus  @default(PENDING)
+  verifiedAt          DateTime?  @db.Timestamptz(3)
+  verifiedById        String?
+  createdById         String?
+  createdAt           DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime   @updatedAt @db.Timestamptz(3)
+
+  verifiedBy    User?          @relation("UserVerifiedBy", fields: [verifiedById], references: [id])
+  verified      User[]         @relation("UserVerifiedBy")
+  createdBy     User?          @relation("UserCreatedBy", fields: [createdById], references: [id])
+  created       User[]         @relation("UserCreatedBy")
+  accounts      Account[]
+  loans         Loan[]         @relation("LoanBorrower")
+  notifications Notification[]
+  otps          OtpChallenge[]
+
+  @@index([role, createdAt])
+}
+
+model Account {
+  id             String        @id @default(cuid())
+  accountNumber  String        @unique
+  type           AccountType
+  status         AccountStatus @default(ACTIVE)
+  /// Minor units. A CHECK constraint (see migration) keeps this >= 0.
+  balance        BigInt        @default(0)
+  currency       String        @default("USD")
+  nickname       String?
+  /// Per-account overrides of the bank-wide limits; null means "use bank default".
+  dailyLimit     BigInt?
+  singleTxnLimit BigInt?
+  ownerId        String
+  createdById    String?
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  owner    User                       @relation(fields: [ownerId], references: [id])
+  sent     Transaction[]              @relation("TxnSender")
+  received Transaction[]              @relation("TxnReceiver")
+  entries  LedgerEntry[]
+  requests DepositWithdrawalRequest[]
+  loans    Loan[]
+
+  @@index([ownerId])
+  @@index([type])
+}
+
+model Transaction {
+  id                String            @id @default(cuid())
+  /// Public, human-readable unique transaction ID shown to users (e.g. TXN-20261127-7KQ2M9XA).
+  reference         String            @unique
+  type              TransactionType
+  status            TransactionStatus
+  amount            BigInt
+  fee               BigInt            @default(0)
+  description       String?
+  senderAccountId   String?
+  receiverAccountId String?
+  initiatedById     String
+  /// Client-supplied key used to make retried submissions idempotent.
+  idempotencyKey    String?
+  loanId            String?
+  flagged           Boolean           @default(false)
+  flagReason        String?
+  flaggedById       String?
+  flaggedAt         DateTime?         @db.Timestamptz(3)
+  reversedById      String?
+  reversedAt        DateTime?         @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  completedAt       DateTime?         @db.Timestamptz(3)
+
+  sender   Account?                  @relation("TxnSender", fields: [senderAccountId], references: [id])
+  receiver Account?                  @relation("TxnReceiver", fields: [receiverAccountId], references: [id])
+  loan     Loan?                     @relation(fields: [loanId], references: [id])
+  entries  LedgerEntry[]
+  request  DepositWithdrawalRequest?
+
+  @@unique([initiatedById, idempotencyKey])
+  @@index([senderAccountId, createdAt])
+  @@index([receiverAccountId, createdAt])
+  @@index([type, createdAt])
+  @@index([status])
+  @@index([flagged])
+  @@index([createdAt])
+}
+
+/// Double-entry style ledger: every balance change on an account is one immutable row.
+model LedgerEntry {
+  id            String         @id @default(cuid())
+  transactionId String
+  accountId     String
+  direction     EntryDirection
+  amount        BigInt
+  balanceAfter  BigInt
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  account     Account     @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([transactionId])
+}
+
+model DepositWithdrawalRequest {
+  id            String        @id @default(cuid())
+  type          RequestType
+  status        RequestStatus @default(PENDING)
+  amount        BigInt
+  description   String?
+  accountId     String
+  requestedById String
+  reviewedById  String?
+  reviewNote    String?
+  reviewedAt    DateTime?     @db.Timestamptz(3)
+  transactionId String        @unique
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+
+  account     Account     @relation(fields: [accountId], references: [id])
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([accountId])
+}
+
+model Loan {
+  id               String           @id @default(cuid())
+  reference        String           @unique
+  borrowerId       String
+  accountId        String
+  type             LoanType
+  status           LoanStatus       @default(PENDING)
+  principal        BigInt
+  termMonths       Int
+  monthlyIncome    BigInt
+  employmentStatus EmploymentStatus
+  description      String?
+  /// Annual rate in basis points (1250 = 12.50%). Set at approval.
+  interestRateBps  Int?
+  monthlyPayment   BigInt?
+  totalPayable     BigInt?
+  outstanding      BigInt           @default(0)
+  forwardedById    String?
+  forwardedAt      DateTime?        @db.Timestamptz(3)
+  decidedById      String?
+  decidedAt        DateTime?        @db.Timestamptz(3)
+  rejectionReason  String?
+  disbursedAt      DateTime?        @db.Timestamptz(3)
+  completedAt      DateTime?        @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
+
+  borrower     User              @relation("LoanBorrower", fields: [borrowerId], references: [id])
+  account      Account           @relation(fields: [accountId], references: [id])
+  notes        LoanNote[]
+  installments LoanInstallment[]
+  transactions Transaction[]
+
+  @@index([borrowerId])
+  @@index([status, createdAt])
+}
+
+model LoanNote {
+  id        String   @id @default(cuid())
+  loanId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+}
+
+model LoanInstallment {
+  id            String            @id @default(cuid())
+  loanId        String
+  number        Int
+  dueDate       DateTime          @db.Date
+  principal     BigInt
+  interest      BigInt
+  amount        BigInt
+  status        InstallmentStatus @default(DUE)
+  paidAt        DateTime?         @db.Timestamptz(3)
+  transactionId String?           @unique
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, number])
+}
+
+/// Singleton row (id = 1) of bank-wide limits; only admins may change it.
+model BankSettings {
+  id                   Int      @id @default(1)
+  dailyTransferLimit   BigInt
+  maxSingleTransaction BigInt
+  minimumBalance       BigInt
+  transferFee          BigInt
+  /// Transfers at or above this amount require a one-time code (2FA step-up).
+  otpThreshold         BigInt
+  /// Transactions at or above this amount are flagged for review.
+  largeTxnThreshold    BigInt
+  updatedById          String?
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  kind      String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+}
+
+model OtpChallenge {
+  id         String    @id @default(cuid())
+  userId     String
+  purpose    String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+}
