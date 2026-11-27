@@ -4,8 +4,8 @@ A full-stack, simulated digital bank built with **Next.js 16 (App Router)**, **T
 
 > Simulated banking for assessment purposes. No real money, cards or banking credentials are used.
 
-- **Live demo:** _add your Vercel URL here_
-- **Repository:** _add your GitHub URL here_
+- **Live demo:** https://digital-bank-zanim710.vercel.app
+- **Repository:** https://github.com/anim710/digital_bank_zanim710
 
 ---
 
